@@ -4,6 +4,14 @@ All notable changes to this add-on are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 versioning: [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Keep pairing diagnostics free of pairing codes.
+
+### Changed
+- Clarify supported Home Assistant installations and separate pairing from the add-on token in the setup guide.
+
 ## [0.1.0-beta.10] - 2026-08-01
 
 ### Changed
