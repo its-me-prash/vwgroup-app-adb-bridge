@@ -49,9 +49,15 @@ machine on the network:
 curl http://HOST_IP:8129/health
 ```
 
-### Device selection and a fresh pairing attempt
+### Optional strict device selection
 
-On the first setup, save the current Android pairing code and restart while
+Updates keep the existing connection behavior. You do not need to re-pair or
+edit options unless you choose the new mode. Set `strict_device_selection: true`
+and restart to test it; set it to `false` and restart to return to the existing
+behavior without deleting the ADB keys. The instructions below only apply
+when strict selection is enabled.
+
+On the first strict setup, save the current Android pairing code and restart while
 the dialog is open. If more than one device advertises pairing, enter the
 pairing address shown on **your** phone instead of guessing. For any further
 attempt, open a fresh dialog, update `pair_code`, and increase `pair_request`
@@ -60,7 +66,7 @@ replayed on restart.
 
 After pairing, the add-on uses the ADB-reported device identifier to follow
 that device's changing port. It will not silently pick another online phone.
-Existing discovery-only installs must pair once to record the selected device.
+Discovery-only installs opting in must pair once to record the selected device.
 If your setup already uses a fixed `connect_address`, that exact address still
 works before a device is bound. This is target selection on a trusted local
 network, not certificate pinning. Reconnection is paced after a failure.

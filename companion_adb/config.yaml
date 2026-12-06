@@ -21,6 +21,7 @@ host_network: true
 options:
   pair_code: ""
   pair_request: 0
+  strict_device_selection: false
   pair_address: ""
   connect_address: ""
   api_token: ""
@@ -31,6 +32,8 @@ schema:
   pair_code: "str?"
   # Increase for an owner-triggered retry with a fresh PIN, then restart.
   pair_request: "int(0,)?"
+  # Leave disabled to preserve existing ADB setups without re-pairing.
+  strict_device_selection: "bool?"
   # OPTIONAL pairing fallback: the pairing dialog's IP:port, only if mDNS does not
   # find it. This is the PAIRING port from the dialog, NOT the connect port on the
   # main Wireless debugging screen (pairing against the connect port fails).

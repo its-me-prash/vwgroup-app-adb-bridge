@@ -63,9 +63,53 @@ class SelectionTests(unittest.TestCase):
             redirect_stdout(output),
             self.assertRaises(StopLoop),
         ):
-            bridge._maintain(opts)
+            bridge._maintain({"strict_device_selection": True, **opts})
         self.assertNotIn(PIN, output.getvalue())
         return state, [(t, a) for t, a in calls if a[0] in {"pair", "connect"}]
+
+    def test_upgrade_uses_existing_discovery_without_repairing(self):
+        opts = {"strict_device_selection": False}
+        with patch.object(bridge, "_selection", side_effect=AssertionError("unexpected migration")):
+            state, calls = self.drive(opts, connects={NAME: OLD}, online=f"{OLD} device")
+        self.assertTrue(state["connected"])
+        self.assertEqual(state["selection_phase"], "compatible")
+        self.assertEqual(state["serial"], OLD)
+        self.assertEqual(calls, [])
+        self.assertFalse(bridge._SELECTION_PATH.exists())
+
+    def test_existing_manual_address_reconnects_without_strict_options(self):
+        opts = {"strict_device_selection": False, "connect_address": OLD}
+        state, calls = self.drive(opts, online=["", f"{OLD} device"])
+        self.assertTrue(state["connected"])
+        self.assertEqual(calls, [(0, ("connect", OLD))])
+
+    def test_opt_out_ignores_existing_strict_binding_without_deleting_it(self):
+        self.assertTrue(bridge._save_selection(GUID, 4, True))
+        state, calls = self.drive(
+            {"strict_device_selection": False, "connect_address": OLD},
+            online=f"{OLD} device",
+        )
+        self.assertTrue(state["connected"])
+        self.assertEqual(calls, [])
+        self.assertEqual(bridge._selection(), (GUID, 4, True))
+
+    def test_addon_defaults_to_compatible_mode(self):
+        manifest = (Path(bridge.__file__).parent / "config.yaml").read_text(encoding="utf-8")
+        options = manifest.split("\noptions:\n", 1)[1].split("\nschema:", 1)[0]
+        self.assertIn("  strict_device_selection: false", options.splitlines())
+
+    def test_missing_and_false_flags_select_existing_path(self):
+        for opts in ({}, {"strict_device_selection": False}, {"strict_device_selection": "true"}):
+            with (
+                self.subTest(opts=opts),
+                patch.object(bridge, "_state", {}),
+                patch.object(bridge, "_maintain_compatible") as compat,
+                patch.object(bridge, "_maintain_strict") as strict,
+                redirect_stdout(io.StringIO()),
+            ):
+                bridge._maintain(opts)
+                compat.assert_called_once_with(opts)
+                strict.assert_not_called()
 
     def test_explicit_pairing_port_takes_priority_and_request_cannot_replay(self):
         opts = {"pair_code": PIN, "pair_request": 1, "pair_address": PAIR}
@@ -179,4 +223,4 @@ class SelectionTests(unittest.TestCase):
                 patch.object(bridge, "_state", {}),
                 redirect_stdout(io.StringIO()),
             ):
-                self.assertEqual(bridge._pair(PAIR, PIN), expected)
+                self.assertEqual(bridge._pair_strict(PAIR, PIN), expected)

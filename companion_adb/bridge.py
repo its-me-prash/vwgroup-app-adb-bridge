@@ -208,7 +208,7 @@ def _trusted_serials(guid: str, manual: str) -> set[str]:
 
 # ── adb pair / connect ───────────────────────────────────────────────────────
 
-def _pair(addr: str, code: str) -> tuple[bool, str]:
+def _pair_strict(addr: str, code: str) -> tuple[bool, str]:
     """Return whether pairing worked and the optional ADB-reported GUID."""
     if not addr or not code:
         return False, ""
@@ -264,7 +264,7 @@ def _connect(addr: str) -> bool:
     return False
 
 
-def _online_serial(allowed: set[str], guid: str = "") -> str | None:
+def _selected_online_serial(allowed: set[str], guid: str = "") -> str | None:
     """Read daemon status and find a device without conflating the two."""
     try:
         result = _adb("devices", timeout=10)
@@ -295,7 +295,7 @@ def _online_serial(allowed: set[str], guid: str = "") -> str | None:
     return None
 
 
-def _maintain(opts: dict) -> None:
+def _maintain_strict(opts: dict) -> None:
     try:
         ver = _adb("version", timeout=10).stdout.splitlines()[0]
     except Exception:  # noqa: BLE001
@@ -329,7 +329,7 @@ def _maintain(opts: dict) -> None:
         serial = None
         try:
             allowed = _trusted_serials(guid, connect_fallback)
-            serial = _online_serial(allowed, guid)
+            serial = _selected_online_serial(allowed, guid)
             if serial is None:
                 # Close the serving gate before any potentially blocking operation.
                 _set(connected=False, serial=None)
@@ -354,7 +354,7 @@ def _maintain(opts: dict) -> None:
                     armed = False
                     _set(connected=False, serial=None)
                     serial = None
-                    ok, new_guid = _pair(possible[0], pair_code)
+                    ok, new_guid = _pair_strict(possible[0], pair_code)
                     if ok:
                         pair_error = ""
                         if not new_guid and guid:
@@ -388,7 +388,7 @@ def _maintain(opts: dict) -> None:
                     endpoint = candidates[0]
                     if time.monotonic() >= retry_at:
                         _connect(endpoint)
-                        serial = _online_serial(_trusted_serials(guid, connect_fallback), guid)
+                        serial = _selected_online_serial(_trusted_serials(guid, connect_fallback), guid)
                         if serial is None:
                             retry_at = time.monotonic() + _BACKOFF[min(failures, len(_BACKOFF) - 1)]
                             failures += 1
@@ -415,6 +415,158 @@ def _maintain(opts: dict) -> None:
         else:
             delay = 15
         time.sleep(delay)
+
+
+def _candidates(store: dict[str, str], fallback: str) -> list[str]:
+    """Discovered addresses first (deduped), then the configured fallback.
+
+    Snapshots the store under the lock: zeroconf callback threads mutate it, and
+    iterating it directly could raise 'dictionary changed size during iteration'.
+    """
+    with _disc_lock:
+        vals = list(store.values())
+    out = list(dict.fromkeys(vals))
+    if fallback and fallback not in out:
+        out.append(fallback)
+    return out
+
+
+def _pair(addr: str, code: str) -> bool:
+    """Pair against a pairing endpoint. Returns True on success/already paired."""
+    if not addr or not code:
+        return False
+    _phase("pairing_phase", "pairing")
+    _log(f"pairing with {addr} ...")
+    try:
+        r = _adb("pair", addr, code, timeout=60)
+    except subprocess.TimeoutExpired as err:
+        # The exception text includes the command line, including the code.
+        _phase("pairing_phase", "timeout")
+        reason = f"timed out after {err.timeout:g} seconds"
+        _log(f"pair failed: {reason}")
+        _set(last_error=f"pair: {reason}")
+        return False
+    except Exception as err:  # noqa: BLE001
+        _phase("pairing_phase", "failed")
+        reason = type(err).__name__
+        _log(f"pair failed: {reason}")
+        _set(last_error=f"pair: {reason}")
+        return False
+    out = (r.stdout + " " + r.stderr).strip()
+    if "successfully paired" in out.lower() or "already paired" in out.lower():
+        _phase("pairing_phase", "paired")
+        _log("paired OK")
+        _set(last_error="", paired=True)
+        return True
+    _phase("pairing_phase", "failed")
+    safe_output = out.replace(code, "[redacted]")
+    _log(f"pair result: {safe_output}")
+    _set(last_error=f"pair: {safe_output}")
+    return False
+
+
+def _online_serial() -> str | None:
+    """Read daemon status and find a device without conflating the two."""
+    try:
+        result = _adb("devices", timeout=10)
+    except subprocess.TimeoutExpired:
+        _phase("adb_server_phase", "timeout")
+        return None
+    except Exception:  # noqa: BLE001
+        _phase("adb_server_phase", "failed")
+        return None
+    if result.returncode:
+        _phase("adb_server_phase", "failed")
+        return None
+    _phase("adb_server_phase", "ready")
+    devs = result.stdout
+    for line in devs.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            return parts[0]
+    return None
+
+
+def _maintain_compatible(opts: dict) -> None:
+    try:
+        ver = _adb("version", timeout=10).stdout.splitlines()[0]
+    except Exception:  # noqa: BLE001
+        ver = "?"
+    _set(adb_version=ver)
+    _log(f"using {ver}")
+
+    pair_code = str(opts.get("pair_code", "")).strip()
+    pair_fallback = str(opts.get("pair_address", "")).strip()
+    connect_fallback = str(opts.get("connect_address", "")).strip()
+    paired = False
+    pair_error = ""
+    if pair_code:
+        _phase("pairing_phase", "waiting")
+    else:
+        _phase("pairing_phase", "not_requested")
+    attempted_pairs: set[str] = set()  # each pairing endpoint is tried once per run
+    was: bool | None = None
+    while True:
+        connected = False
+        try:
+            serial = _online_serial()
+            if serial is None:
+                # Pair first if a code is set and we have not paired yet. The
+                # pairing endpoint is advertised only while the phone's pairing
+                # dialog is open, so we wait for mDNS to see it. Each endpoint is
+                # tried once: re-pairing the same address with the same (fixed,
+                # startup-read) code just fails again and spams the log.
+                if pair_code and not paired:
+                    for paddr in _candidates(_pair_addrs, pair_fallback):
+                        if paddr in attempted_pairs:
+                            continue
+                        attempted_pairs.add(paddr)
+                        if _pair(paddr, pair_code):
+                            paired = True
+                            pair_error = ""
+                            break
+                        with _lock:
+                            pair_error = str(_state.get("last_error", ""))
+                if was:
+                    _phase("connection_phase", "waiting")
+                for addr in _candidates(_connect_addrs, connect_fallback):
+                    if _connect(addr):
+                        break
+                serial = _online_serial()
+            connected = serial is not None
+            if connected:
+                pair_error = ""
+                _phase("connection_phase", "connected")
+                _set(connected=True, serial=serial, last_error="")
+            else:
+                _set(connected=False, serial=None)
+                if pair_error:
+                    _set(last_error=pair_error)
+                elif not _state.get("last_error"):
+                    if pair_code and not paired:
+                        _set(last_error="waiting for the phone's pairing dialog — open "
+                                        "'Pair device with pairing code' on the phone")
+                    else:
+                        _set(last_error="no phone found (is wireless debugging on and "
+                                        "the phone awake?)")
+            if connected != was:
+                _log(f"connected: {serial}" if connected else "no phone connected")
+                was = connected
+        except Exception as err:  # noqa: BLE001 - a transient error must not kill the thread
+            _log(f"maintain loop error (continuing): {err}")
+            _set(last_error=f"maintain: {err}")
+        # Poll quickly while the pairing dialog is open (it times out), then
+        # settle into a slower keepalive once we are paired or connected.
+        time.sleep(5 if (pair_code and not paired and not connected) else 15)
+
+
+def _maintain(opts: dict) -> None:
+    """Only an explicit opt-in changes an existing installation's transport."""
+    if opts.get("strict_device_selection") is True:
+        _maintain_strict(opts)
+    else:
+        _phase("selection_phase", "compatible")
+        _maintain_compatible(opts)
 
 
 # ── HTTP API ─────────────────────────────────────────────────────────────────

@@ -26,7 +26,7 @@ class ConnectionPhaseTests(unittest.TestCase):
         exc = subprocess.TimeoutExpired(["adb", "devices"], 10)
         state = {}
         with patch.object(bridge, "_state", state), patch.object(bridge, "_adb", side_effect=exc):
-            self.assertIsNone(bridge._online_serial(set()))
+            self.assertIsNone(bridge._online_serial())
         self.assertEqual(state["adb_server_phase"], "timeout")
 
     def test_failed_device_list_is_not_reported_as_ready(self):
@@ -37,7 +37,7 @@ class ConnectionPhaseTests(unittest.TestCase):
             patch.object(bridge, "_adb", return_value=response(DAEMON_TEXT, code=1)),
             redirect_stdout(output),
         ):
-            self.assertIsNone(bridge._online_serial(set()))
+            self.assertIsNone(bridge._online_serial())
         self.assertEqual(state["adb_server_phase"], "failed")
         self.assertNotIn(DAEMON_TEXT, output.getvalue())
 
@@ -65,8 +65,6 @@ class ConnectionPhaseTests(unittest.TestCase):
             opts.update(pair_address=PAIR, pair_code=CODE)
         with (
             patch.object(bridge, "_state", state),
-            patch.object(bridge, "_selection", return_value=("", 0, False)),
-            patch.object(bridge, "_save_selection", return_value=True),
             patch.object(bridge, "_pair_addrs", {}),
             patch.object(bridge, "_connect_addrs", {}),
             patch.object(bridge, "_adb", side_effect=adb),
