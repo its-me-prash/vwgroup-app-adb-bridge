@@ -32,7 +32,7 @@ class SelectionTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.enterContext(patch.object(bridge, "_SELECTION_PATH", Path(tmp.name) / "selection.json"))
 
-    def drive(self, opts, *, pairs=None, connects=None, online="", end=1):
+    def drive(self, opts, *, pairs=None, connects=None, online="", end=1, pair_reply=None):
         now = 0
         calls = []
         output = io.StringIO()
@@ -45,7 +45,7 @@ class SelectionTests(unittest.TestCase):
                 return response("ADB synthetic")
             if args[0] == "devices":
                 return response(online.pop(0) if len(online) > 1 else online[0])
-            return response(f"Successfully paired [guid={GUID}]") if args[0] == "pair" else response("failed", 1)
+            return (pair_reply or response(f"Successfully paired [guid={GUID}]")) if args[0] == "pair" else response("failed", 1)
 
         def sleep(seconds):
             nonlocal now
@@ -131,6 +131,33 @@ class SelectionTests(unittest.TestCase):
         with patch.object(bridge, "_save_selection", return_value=False):
             state, calls = self.drive({"pair_code": PIN, "pair_address": PAIR})
         self.assertEqual(state["pairing_phase"], "state_unavailable")
+        self.assertEqual(calls, [])
+
+    def test_expired_request_is_consumed_before_any_attempt(self):
+        opts = {"pair_code": PIN, "pair_request": 3}
+        state, calls = self.drive(opts, end=100)
+        self.assertEqual(state["pairing_phase"], "expired")
+        self.assertEqual(bridge._selection(), ("", 3, True))
+        state, calls = self.drive(opts, pairs={"device one": PAIR})
+        self.assertEqual(calls, [])
+        self.assertEqual(state["pairing_phase"], "needs_fresh_request")
+
+    def test_repair_without_guid_preserves_old_binding(self):
+        self.assertTrue(bridge._save_selection(GUID, 0, True))
+        state, _ = self.drive(
+            {"pair_code": PIN, "pair_request": 1, "pair_address": PAIR},
+            pair_reply=response("Successfully paired"),
+        )
+        self.assertEqual(state["pairing_phase"], "paired_identity_unavailable")
+        self.assertEqual(bridge._selection(), (GUID, 1, True))
+
+    def test_native_alias_preferred_over_duplicate_numeric_transport(self):
+        self.assertTrue(bridge._save_selection(GUID, 0, True))
+        alias = NAME.removesuffix(".local.")
+        state, calls = self.drive(
+            {}, connects={NAME: NEW}, online=f"{NEW} device\n{alias} device",
+        )
+        self.assertEqual(state["serial"], alias)
         self.assertEqual(calls, [])
 
     def test_pair_result_ignores_invalid_guid_and_nonzero_success(self):

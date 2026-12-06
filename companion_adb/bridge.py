@@ -169,7 +169,7 @@ def _selection() -> tuple[str, int, bool]:
         data = json.loads(_SELECTION_PATH.read_text(encoding="utf-8"))
         guid = data.get("guid", "")
         counter = data.get("request", 0)
-        if not isinstance(counter, int) or counter < 0:
+        if type(counter) is not int or counter < 0:
             raise ValueError
         return _valid_guid(guid), counter, data.get("legacy_attempted") is True
     except FileNotFoundError:
@@ -264,7 +264,7 @@ def _connect(addr: str) -> bool:
     return False
 
 
-def _online_serial(allowed: set[str]) -> str | None:
+def _online_serial(allowed: set[str], guid: str = "") -> str | None:
     """Read daemon status and find a device without conflating the two."""
     try:
         result = _adb("devices", timeout=10)
@@ -286,7 +286,13 @@ def _online_serial(allowed: set[str]) -> str | None:
             parts[0] in allowed
         ):
             online.add(parts[0])
-    return next(iter(online)) if len(online) == 1 else None
+    if len(online) == 1:
+        return next(iter(online))
+    if guid:
+        native = {item for item in online if item.startswith(guid + "._adb-tls-connect.")}
+        if len(native) == 1:
+            return next(iter(native))
+    return None
 
 
 def _maintain(opts: dict) -> None:
@@ -302,12 +308,14 @@ def _maintain(opts: dict) -> None:
     connect_fallback = str(opts.get("connect_address", "")).strip()
     guid, last_request, legacy_attempted = _selection()
     supplied_request = opts.get("pair_request", 0)
-    request = supplied_request if isinstance(supplied_request, int) else 0
+    request = supplied_request if type(supplied_request) is int else -1
     valid_code = re.fullmatch(r"[0-9]{6}", pair_code) is not None
     explicit = request > 0 and request > last_request
     legacy = request == 0 and not guid and not legacy_attempted
     armed = valid_code and last_request >= 0 and (explicit or legacy)
     deadline = time.monotonic() + _PAIR_WINDOW
+    next_request = request if explicit else last_request
+    request_reserved = False
     if armed:
         _phase("pairing_phase", "waiting")
     elif pair_code and (not guid or request):
@@ -320,45 +328,47 @@ def _maintain(opts: dict) -> None:
     while True:
         serial = None
         try:
-            now = time.monotonic()
             allowed = _trusted_serials(guid, connect_fallback)
-            serial = _online_serial(allowed)
+            serial = _online_serial(allowed, guid)
             if serial is None:
                 # Close the serving gate before any potentially blocking operation.
                 _set(connected=False, serial=None)
             if armed and serial is not None and not explicit:
                 armed = False
                 _phase("pairing_phase", "not_requested")
+            if armed and not request_reserved:
+                # Reserve even if no endpoint appears: a restart must not replay it.
+                request_reserved = _save_selection(guid, next_request, True)
+                if not request_reserved:
+                    armed = False
+                    _phase("pairing_phase", "state_unavailable")
             if armed:
                 possible = [pair_fallback] if pair_fallback else _addresses(_pair_addrs)
-                if now >= deadline:
+                if time.monotonic() >= deadline:
                     armed = False
                     _phase("pairing_phase", "expired")
                 elif len(possible) > 1:
                     _phase("pairing_phase", "ambiguous")
                 elif len(possible) == 1:
-                    # Atomically consume the owner's one-shot request before ADB.
                     armed = False
-                    next_request = request if explicit else last_request
-                    if not _save_selection(guid, next_request, True):
-                        _phase("pairing_phase", "state_unavailable")
-                    else:
-                        _set(connected=False, serial=None)
-                        serial = None
-                        ok, new_guid = _pair(possible[0], pair_code)
-                        if ok:
-                            if _save_selection(new_guid, next_request, True):
-                                guid = new_guid
-                                retry_at = 0.0
-                                failures = 0
-                                if not guid and not connect_fallback:
-                                    _phase("pairing_phase", "paired_needs_manual_address")
-                            else:
-                                _phase("pairing_phase", "state_unavailable")
-                            pair_error = ""
+                    _set(connected=False, serial=None)
+                    serial = None
+                    ok, new_guid = _pair(possible[0], pair_code)
+                    if ok:
+                        pair_error = ""
+                        if not new_guid and guid:
+                            _phase("pairing_phase", "paired_identity_unavailable")
+                        elif _save_selection(new_guid, next_request, True):
+                            guid = new_guid
+                            retry_at = 0.0
+                            failures = 0
+                            if not guid and not connect_fallback:
+                                _phase("pairing_phase", "paired_needs_manual_address")
                         else:
-                            with _lock:
-                                pair_error = str(_state.get("last_error", ""))
+                            _phase("pairing_phase", "state_unavailable")
+                    else:
+                        with _lock:
+                            pair_error = str(_state.get("last_error", ""))
                 else:
                     _phase("pairing_phase", "waiting")
 
@@ -377,7 +387,7 @@ def _maintain(opts: dict) -> None:
                     endpoint = candidates[0]
                     if time.monotonic() >= retry_at:
                         _connect(endpoint)
-                        serial = _online_serial(_trusted_serials(guid, connect_fallback))
+                        serial = _online_serial(_trusted_serials(guid, connect_fallback), guid)
                         if serial is None:
                             retry_at = time.monotonic() + _BACKOFF[min(failures, len(_BACKOFF) - 1)]
                             failures += 1
