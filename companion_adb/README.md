@@ -49,6 +49,14 @@ machine on the network:
 curl http://HOST_IP:8129/health
 ```
 
+For support, share only the phase labels from the add-on log:
+`adb_server_phase` tells you if the local device-list request answered,
+`pairing_phase` records this run's pairing attempt, and `connection_phase`
+confirms whether ADB actually lists an online device. A paired device is not
+necessarily connected, and `not_requested` does not mean previous Android
+trust is gone. These labels do not contain IP addresses or codes; do not
+paste the complete log or health response publicly.
+
 Expect `"connected": true`, a `serial`, and an `adb_version`. A real command on the
 phone:
 

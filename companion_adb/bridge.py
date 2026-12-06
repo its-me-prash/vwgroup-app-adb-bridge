@@ -52,6 +52,9 @@ _state: dict[str, object] = {
     "adb_version": "",
     "last_error": "",
     "discovery": "off",
+    "adb_server_phase": "starting",
+    "pairing_phase": "not_requested",
+    "connection_phase": "waiting",
 }
 _connect_addrs: dict[str, str] = {}  # mDNS name -> "ip:port" (wireless-debugging)
 _pair_addrs: dict[str, str] = {}     # mDNS name -> "ip:port" (pairing dialog, transient)
@@ -61,6 +64,15 @@ _disc_lock = threading.Lock()  # guards the two discovery dicts (zeroconf thread
 
 def _log(msg: str) -> None:
     print(f"[companion-adb] {msg}", flush=True)
+
+
+def _phase(key: str, value: str) -> None:
+    """Publish a bounded phase label, never subprocess output or arguments."""
+    with _lock:
+        if _state.get(key) == value:
+            return
+        _state[key] = value
+    _log(f"{key}: {value}")
 
 
 def _options() -> dict:
@@ -154,25 +166,30 @@ def _pair(addr: str, code: str) -> bool:
     """Pair against a pairing endpoint. Returns True on success/already paired."""
     if not addr or not code:
         return False
+    _phase("pairing_phase", "pairing")
     _log(f"pairing with {addr} ...")
     try:
         r = _adb("pair", addr, code, timeout=60)
     except subprocess.TimeoutExpired as err:
         # The exception text includes the command line, including the code.
+        _phase("pairing_phase", "timeout")
         reason = f"timed out after {err.timeout:g} seconds"
         _log(f"pair failed: {reason}")
         _set(last_error=f"pair: {reason}")
         return False
     except Exception as err:  # noqa: BLE001
+        _phase("pairing_phase", "failed")
         reason = type(err).__name__
         _log(f"pair failed: {reason}")
         _set(last_error=f"pair: {reason}")
         return False
     out = (r.stdout + " " + r.stderr).strip()
     if "successfully paired" in out.lower() or "already paired" in out.lower():
+        _phase("pairing_phase", "paired")
         _log("paired OK")
         _set(last_error="", paired=True)
         return True
+    _phase("pairing_phase", "failed")
     safe_output = out.replace(code, "[redacted]")
     _log(f"pair result: {safe_output}")
     _set(last_error=f"pair: {safe_output}")
@@ -182,22 +199,38 @@ def _pair(addr: str, code: str) -> bool:
 def _connect(addr: str) -> bool:
     try:
         r = _adb("connect", addr, timeout=30)
+    except subprocess.TimeoutExpired:
+        _phase("connection_phase", "timeout")
+        _set(last_error="connect: timed out after 30 seconds")
+        return False
     except Exception as err:  # noqa: BLE001
-        _set(last_error=f"connect exception: {err}")
+        _phase("connection_phase", "failed")
+        _set(last_error=f"connect: {type(err).__name__}")
         return False
     out = (r.stdout + " " + r.stderr).lower()
     if "connected to" in out or "already connected" in out:
+        _phase("connection_phase", "awaiting_device")
         return True
-    _set(last_error=f"connect {addr}: {(r.stdout + ' ' + r.stderr).strip()}")
+    _phase("connection_phase", "failed")
+    _set(last_error="connect: ADB did not confirm a connection")
     return False
 
 
 def _online_serial() -> str | None:
-    """A phone adb currently has in 'device' state (any port), or None."""
+    """Read daemon status and find a device without conflating the two."""
     try:
-        devs = _adb("devices", timeout=10).stdout
-    except Exception:  # noqa: BLE001
+        result = _adb("devices", timeout=10)
+    except subprocess.TimeoutExpired:
+        _phase("adb_server_phase", "timeout")
         return None
+    except Exception:  # noqa: BLE001
+        _phase("adb_server_phase", "failed")
+        return None
+    if result.returncode:
+        _phase("adb_server_phase", "failed")
+        return None
+    _phase("adb_server_phase", "ready")
+    devs = result.stdout
     for line in devs.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[1] == "device":
@@ -217,6 +250,11 @@ def _maintain(opts: dict) -> None:
     pair_fallback = str(opts.get("pair_address", "")).strip()
     connect_fallback = str(opts.get("connect_address", "")).strip()
     paired = False
+    pair_error = ""
+    if pair_code:
+        _phase("pairing_phase", "waiting")
+    else:
+        _phase("pairing_phase", "not_requested")
     attempted_pairs: set[str] = set()  # each pairing endpoint is tried once per run
     was: bool | None = None
     while True:
@@ -236,17 +274,26 @@ def _maintain(opts: dict) -> None:
                         attempted_pairs.add(paddr)
                         if _pair(paddr, pair_code):
                             paired = True
+                            pair_error = ""
                             break
+                        with _lock:
+                            pair_error = str(_state.get("last_error", ""))
+                if was:
+                    _phase("connection_phase", "waiting")
                 for addr in _candidates(_connect_addrs, connect_fallback):
                     if _connect(addr):
                         break
                 serial = _online_serial()
             connected = serial is not None
             if connected:
+                pair_error = ""
+                _phase("connection_phase", "connected")
                 _set(connected=True, serial=serial, last_error="")
             else:
                 _set(connected=False, serial=None)
-                if not _state.get("last_error"):
+                if pair_error:
+                    _set(last_error=pair_error)
+                elif not _state.get("last_error"):
                     if pair_code and not paired:
                         _set(last_error="waiting for the phone's pairing dialog — open "
                                         "'Pair device with pairing code' on the phone")
