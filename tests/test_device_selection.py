@@ -133,6 +133,15 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(state["pairing_phase"], "state_unavailable")
         self.assertEqual(calls, [])
 
+    def test_legacy_pin_skipped_while_online_does_not_rearm_after_restart(self):
+        opts = {"pair_code": PIN, "pair_address": PAIR, "connect_address": OLD}
+        state, calls = self.drive(opts, online=f"{OLD} device")
+        self.assertTrue(state["connected"])
+        self.assertEqual(calls, [])
+        state, calls = self.drive(opts)
+        self.assertEqual(state["pairing_phase"], "needs_fresh_request")
+        self.assertEqual(calls, [(0, ("connect", OLD))])
+
     def test_expired_request_is_consumed_before_any_attempt(self):
         opts = {"pair_code": PIN, "pair_request": 3}
         state, calls = self.drive(opts, end=100)

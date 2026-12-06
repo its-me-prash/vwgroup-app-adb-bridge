@@ -333,15 +333,16 @@ def _maintain(opts: dict) -> None:
             if serial is None:
                 # Close the serving gate before any potentially blocking operation.
                 _set(connected=False, serial=None)
-            if armed and serial is not None and not explicit:
-                armed = False
-                _phase("pairing_phase", "not_requested")
             if armed and not request_reserved:
-                # Reserve even if no endpoint appears: a restart must not replay it.
+                # Reserve even when the legacy PIN is skipped or no endpoint
+                # appears; neither case must replay that PIN after restart.
                 request_reserved = _save_selection(guid, next_request, True)
                 if not request_reserved:
                     armed = False
                     _phase("pairing_phase", "state_unavailable")
+            if armed and serial is not None and not explicit:
+                armed = False
+                _phase("pairing_phase", "not_requested")
             if armed:
                 possible = [pair_fallback] if pair_fallback else _addresses(_pair_addrs)
                 if time.monotonic() >= deadline:
