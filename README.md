@@ -98,7 +98,7 @@ With the box ticked, the two address fields mean the add-on rather than the phon
 
 ## Status
 
-Experimental, paired with the experimental companion channel in the integration. It changes nothing for anyone not using that channel.
+The bridge has a regular 0.1.0 release. It is an optional add-on for the experimental companion channel in VW Group Connect and changes nothing for anyone not using that channel. See [#2](https://github.com/its-me-prash/vwgroup-app-adb-bridge/issues/2) for the open tablet pairing report.
 
 ## Security
 

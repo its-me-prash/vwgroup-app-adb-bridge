@@ -1,7 +1,7 @@
 name: "VW Group App ADB Bridge"
-version: "0.1.0-beta.11"
+version: "0.1.0"
 slug: "vag_connect_companion_adb"
-stage: experimental
+stage: stable
 description: >-
   ADB-over-TLS bridge for the VW Group Connect companion channel. Bundles the
   real adb binary so it can pair with and drive an Android 11+ phone over
