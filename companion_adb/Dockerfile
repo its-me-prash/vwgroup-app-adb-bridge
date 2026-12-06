@@ -1,14 +1,7 @@
-ARG BUILD_FROM
-FROM ${BUILD_FROM}
+FROM ghcr.io/home-assistant/base:3.24
 
-# android-tools provides the real `adb` binary (with Android 11+ pairing/TLS).
-# If a given base image's android-tools is ever too old for pairing, swap this
-# for a pinned platform-tools download for the target arch.
-# py3-zeroconf powers mDNS auto-discovery of the (ephemeral) wireless-debugging
-# port; it is best-effort, so the build never fails if the package is missing —
-# the add-on then falls back to the configured connect_address.
-RUN apk add --no-cache android-tools python3 \
- && (apk add --no-cache py3-zeroconf || echo "py3-zeroconf unavailable; mDNS discovery disabled")
+# Both supported architectures provide the packaged ADB binary and mDNS module.
+RUN apk add --no-cache android-tools bash python3 py3-zeroconf
 
 COPY bridge.py /bridge.py
 COPY run.sh /run.sh

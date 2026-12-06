@@ -10,6 +10,7 @@ versioning: [Semantic Versioning](https://semver.org/).
 - Keep pairing diagnostics free of pairing codes.
 
 ### Changed
+- Move to the Home Assistant Alpine 3.24 base for amd64 and aarch64, and verify both image builds. Legacy 32-bit Home Assistant installations are no longer supported.
 - Clarify supported Home Assistant installations and separate pairing from the add-on token in the setup guide.
 
 ## [0.1.0-beta.10] - 2026-08-01
