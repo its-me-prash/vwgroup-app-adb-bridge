@@ -23,7 +23,7 @@ The fix has to be the real `adb` binary, and a Home Assistant custom integration
 
 ## Requirements
 
-- Home Assistant **OS** or **Supervised** (add-ons do not run on Container or Core).
+- A supported 64-bit Home Assistant **OS** installation (amd64 or aarch64). Home Assistant Container does not include apps/add-ons. Core and Supervised are no longer supported [by Home Assistant](https://www.home-assistant.io/blog/2025/05/22/deprecating-core-and-supervised-installation-methods-and-32-bit-systems/).
 - The [VW Group Connect](https://github.com/its-me-prash/vwgroup-connect-ha) integration.
 - A spare Android phone on the same network, signed into the brand app, with wireless debugging available.
 
@@ -48,10 +48,10 @@ Fill in the options, then start the add-on (it pairs on start, within the pairin
 
 | Option | Value |
 |---|---|
-| `pair_address` | the pairing `IP:PORT` |
+| `pair_address` | optional fallback: the pairing `IP:PORT` if discovery does not work |
 | `pair_code` | the 6-digit code |
-| `connect_address` | the connect `IP:PORT` |
-| `api_token` | a secret the integration sends in the `X-Token` header |
+| `connect_address` | optional fallback: the connect `IP:PORT` if discovery does not work |
+| `api_token` | a separate, long random secret you choose; not the Android pairing code |
 
 The pairing key is kept under the add-on's `/data`, so once paired the phone keeps trusting it across restarts.
 

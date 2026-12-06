@@ -157,17 +157,25 @@ def _pair(addr: str, code: str) -> bool:
     _log(f"pairing with {addr} ...")
     try:
         r = _adb("pair", addr, code, timeout=60)
+    except subprocess.TimeoutExpired as err:
+        # The exception text includes the command line, including the code.
+        reason = f"timed out after {err.timeout:g} seconds"
+        _log(f"pair failed: {reason}")
+        _set(last_error=f"pair: {reason}")
+        return False
     except Exception as err:  # noqa: BLE001
-        _log(f"pair failed: {err}")
-        _set(last_error=f"pair exception: {err}")
+        reason = type(err).__name__
+        _log(f"pair failed: {reason}")
+        _set(last_error=f"pair: {reason}")
         return False
     out = (r.stdout + " " + r.stderr).strip()
     if "successfully paired" in out.lower() or "already paired" in out.lower():
         _log("paired OK")
         _set(last_error="", paired=True)
         return True
-    _log(f"pair result: {out}")
-    _set(last_error=f"pair: {out}")
+    safe_output = out.replace(code, "[redacted]")
+    _log(f"pair result: {safe_output}")
+    _set(last_error=f"pair: {safe_output}")
     return False
 
 
