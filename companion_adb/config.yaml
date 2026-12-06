@@ -8,14 +8,10 @@ description: >-
   wireless debugging (which the integration's pure-python transport cannot do),
   and exposes a small local API the integration talks to.
 url: "https://github.com/its-me-prash/vwgroup-app-adb-bridge"
-# adb (android-tools) is packaged for all the arches Home Assistant runs on.
-# Base image is pinned in build.yaml.
+# Current Home Assistant OS architectures.
 arch:
   - amd64
   - aarch64
-  - armv7
-  - armhf
-  - i386
 startup: services
 boot: manual
 init: false
