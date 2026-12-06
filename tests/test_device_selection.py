@@ -77,6 +77,15 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertFalse(bridge._SELECTION_PATH.exists())
 
+    def test_existing_discovery_reconnects_after_cold_start_without_pin(self):
+        opts = {"strict_device_selection": False}
+        with patch.object(bridge, "_selection", side_effect=AssertionError("unexpected migration")):
+            state, calls = self.drive(opts, connects={NAME: OLD}, online=["", f"{OLD} device"])
+        self.assertTrue(state["connected"])
+        self.assertEqual(state["serial"], OLD)
+        self.assertEqual(calls, [(0, ("connect", OLD))])
+        self.assertFalse(bridge._SELECTION_PATH.exists())
+
     def test_existing_manual_address_reconnects_without_strict_options(self):
         opts = {"strict_device_selection": False, "connect_address": OLD}
         state, calls = self.drive(opts, online=["", f"{OLD} device"])

@@ -29,3 +29,8 @@ jobs:
         run: |
           docker run --rm --network none --entrypoint /bin/bash bridge-smoke -ec \
             'bash -n /run.sh; test -x /run.sh; adb version; python3 -c "import zeroconf"; python3 -m py_compile /bridge.py'
+      - name: Boot shipped entrypoint with legacy options and retained pairing
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/tests:/smoke:ro" --entrypoint /bin/bash bridge-smoke \
+            /smoke/smoke_legacy_upgrade.sh

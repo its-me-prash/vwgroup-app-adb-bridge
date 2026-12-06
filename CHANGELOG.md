@@ -6,6 +6,8 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 - Opt in with `strict_device_selection` to select only the owner-paired device using its ADB-reported service identifier, or an exact explicitly configured address for a legacy unbound setup. Refuse ambiguous discovery instead of picking an arbitrary device. The default keeps all existing transport behavior and ADB keys; only discovery-only setups opting in need to pair once.
 - Consume each pairing request once; a retry uses a fresh Android PIN and an incremented `pair_request` in the add-on options. No PIN is written to the selection file.
