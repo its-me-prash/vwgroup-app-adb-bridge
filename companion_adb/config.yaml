@@ -1,5 +1,5 @@
 name: "VW Group App ADB Bridge"
-version: "0.1.0"
+version: "0.1.1"
 slug: "vag_connect_companion_adb"
 stage: stable
 description: >-
