@@ -1,0 +1,146 @@
+"""Offline behavior checks for deliberate pairing and target-bound reconnect."""
+import io
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from companion_adb import bridge
+
+GUID = "adb-EXAMPLE-TEST"
+PIN = "000101"
+PAIR = "192.0.2.1:32101"
+OTHER = "192.0.2.2:32102"
+OLD = "192.0.2.1:32103"
+NEW = "192.0.2.3:32104"
+NAME = GUID + "." + bridge._ADB_CONNECT_TYPE
+
+
+def response(output="", code=0):
+    return subprocess.CompletedProcess([], code, output, "")
+
+
+class StopLoop(Exception):
+    pass
+
+
+class SelectionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(patch.object(bridge, "_SELECTION_PATH", Path(tmp.name) / "selection.json"))
+
+    def drive(self, opts, *, pairs=None, connects=None, online="", end=1):
+        now = 0
+        calls = []
+        output = io.StringIO()
+        state = {"last_error": ""}
+        online = [online] if isinstance(online, str) else list(online)
+
+        def adb(*args, timeout):
+            calls.append((now, args))
+            if args[0] == "version":
+                return response("ADB synthetic")
+            if args[0] == "devices":
+                return response(online.pop(0) if len(online) > 1 else online[0])
+            return response(f"Successfully paired [guid={GUID}]") if args[0] == "pair" else response("failed", 1)
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+            if now >= end:
+                raise StopLoop
+
+        with (
+            patch.object(bridge, "_state", state),
+            patch.object(bridge, "_adb", side_effect=adb),
+            patch.object(bridge, "_pair_addrs", pairs or {}),
+            patch.object(bridge, "_connect_addrs", connects or {}),
+            patch.object(bridge.time, "monotonic", side_effect=lambda: now),
+            patch.object(bridge.time, "sleep", side_effect=sleep),
+            redirect_stdout(output),
+            self.assertRaises(StopLoop),
+        ):
+            bridge._maintain(opts)
+        self.assertNotIn(PIN, output.getvalue())
+        return state, [(t, a) for t, a in calls if a[0] in {"pair", "connect"}]
+
+    def test_explicit_pairing_port_takes_priority_and_request_cannot_replay(self):
+        opts = {"pair_code": PIN, "pair_request": 1, "pair_address": PAIR}
+        state, calls = self.drive(opts, pairs={"other": OTHER}, connects={NAME: OLD})
+        self.assertEqual(calls, [(0, ("pair", PAIR, PIN)), (0, ("connect", OLD))])
+        self.assertEqual(bridge._selection(), (GUID, 1, True))
+        self.assertNotIn(PIN, bridge._SELECTION_PATH.read_text())
+        state, calls = self.drive(opts, pairs={"other": OTHER}, connects={NAME: NEW})
+        self.assertEqual(calls, [(0, ("connect", NEW))])
+        self.assertEqual(state["pairing_phase"], "needs_fresh_request")
+
+    def test_ambiguous_pairing_never_sends_pin_and_expires(self):
+        state, calls = self.drive(
+            {"pair_code": PIN}, pairs={"device one": PAIR, "device two": OTHER}, end=100,
+        )
+        self.assertEqual(state["pairing_phase"], "expired")
+        self.assertEqual(calls, [])
+
+    def test_unrelated_online_device_never_used_with_or_without_binding(self):
+        state, calls = self.drive({}, connects={"unrelated": OTHER}, online=f"{OTHER} device")
+        self.assertFalse(state["connected"])
+        self.assertEqual(calls, [])
+        self.assertTrue(bridge._save_selection(GUID, 0, True))
+        state, calls = self.drive({"connect_address": OTHER}, connects={"other": OTHER}, online=f"{OTHER} device")
+        self.assertFalse(state["connected"])
+        self.assertEqual(calls, [])
+
+    def test_address_rotates_and_nonmatching_instance_is_ignored(self):
+        self.assertTrue(bridge._save_selection(GUID, 0, True))
+        state, calls = self.drive(
+            {"connect_address": OLD},
+            connects={NAME: NEW, NAME.replace(GUID, GUID + "fake"): OTHER},
+            online=f"{NEW} device",
+        )
+        self.assertTrue(state["connected"])
+        self.assertEqual(state["serial"], NEW)
+        self.assertEqual(calls, [])
+
+    def test_native_mdns_transport_and_manual_migration(self):
+        state, _ = self.drive({"connect_address": OLD}, online=f"{OLD} device")
+        self.assertEqual(state["selection_phase"], "manual")
+        self.assertTrue(bridge._save_selection(GUID, 0, True))
+        serial = NAME.removesuffix(".local.")
+        state, calls = self.drive({}, online=f"{serial} device")
+        self.assertTrue(state["connected"])
+        self.assertEqual(calls, [])
+
+    def test_ambiguous_selected_endpoint_is_not_connected(self):
+        self.assertTrue(bridge._save_selection(GUID, 0, True))
+        state, calls = self.drive({}, connects={NAME: NEW, NAME.lower(): OLD}, online=f"{OLD} device")
+        self.assertEqual(state["selection_phase"], "ambiguous")
+        self.assertEqual(calls, [])
+
+    def test_backoff_is_bounded_and_does_not_repeat_pairing(self):
+        state, calls = self.drive(
+            {"pair_code": PIN, "pair_address": PAIR}, connects={NAME: NEW}, end=200,
+        )
+        self.assertEqual([t for t, a in calls if a[0] == "pair"], [0])
+        self.assertEqual([t for t, a in calls if a[0] == "connect"], [0, 5, 15, 35, 75, 135, 195])
+        self.assertFalse(state["connected"])
+
+    def test_cannot_pair_when_consumption_cannot_be_saved(self):
+        with patch.object(bridge, "_save_selection", return_value=False):
+            state, calls = self.drive({"pair_code": PIN, "pair_address": PAIR})
+        self.assertEqual(state["pairing_phase"], "state_unavailable")
+        self.assertEqual(calls, [])
+
+    def test_pair_result_ignores_invalid_guid_and_nonzero_success(self):
+        for output, code, expected in (
+            ("Successfully paired [guid=bad/path]", 0, (True, "")),
+            ("Successfully paired [guid=fake]", 1, (False, "")),
+        ):
+            with (
+                patch.object(bridge, "_adb", return_value=response(output, code)),
+                patch.object(bridge, "_state", {}),
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(bridge._pair(PAIR, PIN), expected)

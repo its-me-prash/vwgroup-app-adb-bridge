@@ -20,7 +20,7 @@ class PairLoggingTests(unittest.TestCase):
             patch.object(bridge, "_state", {}),
             redirect_stdout(output),
         ):
-            paired = bridge._pair(self.endpoint, self.code)
+            paired, _ = bridge._pair(self.endpoint, self.code)
             status = dict(bridge._state)
         return paired, output.getvalue(), status
 

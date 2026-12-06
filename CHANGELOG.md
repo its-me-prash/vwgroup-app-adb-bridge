@@ -7,6 +7,9 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Select only the owner-paired device using its ADB-reported service identifier, or an exact explicitly configured address for a legacy unbound setup. Refuse ambiguous discovery instead of picking an arbitrary device. Existing discovery-only installations must pair once to record the device.
+- Consume each pairing request once; a retry uses a fresh Android PIN and an incremented `pair_request` in the add-on options. No PIN is written to the selection file.
+- Pace failed reconnects with one capped backoff. An online listing for the selected target, not a connect acknowledgement, resets the backoff.
 - Report local ADB response, pairing and device connection as separate health and log phases. Keep a pairing failure visible even if the following connect attempt also fails. This is diagnostic only: no extra network attempts or timeout changes (#2).
 
 ## [0.1.1] - 2026-12-06
