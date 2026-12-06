@@ -1,5 +1,5 @@
 name: "VW Group App ADB Bridge"
-version: "0.1.1"
+version: "0.2.0"
 slug: "vag_connect_companion_adb"
 stage: stable
 description: >-
@@ -20,6 +20,8 @@ init: false
 host_network: true
 options:
   pair_code: ""
+  pair_request: 0
+  strict_device_selection: false
   pair_address: ""
   connect_address: ""
   api_token: ""
@@ -28,6 +30,10 @@ schema:
   # pairing code" and enter the 6-digit code here. The add-on finds the pairing
   # IP:port over mDNS by itself, so the code is normally all you need.
   pair_code: "str?"
+  # Increase for an owner-triggered retry with a fresh PIN, then restart.
+  pair_request: "int(0,)?"
+  # Leave disabled to preserve existing ADB setups without re-pairing.
+  strict_device_selection: "bool?"
   # OPTIONAL pairing fallback: the pairing dialog's IP:port, only if mDNS does not
   # find it. This is the PAIRING port from the dialog, NOT the connect port on the
   # main Wireless debugging screen (pairing against the connect port fails).
