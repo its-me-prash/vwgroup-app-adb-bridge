@@ -53,7 +53,13 @@ Fill in the options, then start the add-on (it pairs on start, within the pairin
 | `connect_address` | optional fallback: the connect `IP:PORT` if discovery does not work |
 | `api_token` | a separate, long random secret you choose; not the Android pairing code |
 
-The pairing key is kept under the add-on's `/data`, so once paired the phone keeps trusting it across restarts.
+The bridge reads `pair_code` only when it starts. Open a fresh pairing dialog, save the code in the add-on, and start or restart the add-on promptly with that dialog still open. Saving alone is not a new pairing attempt. Leave both manual addresses blank when mDNS already discovers the device.
+
+The pairing key is kept under the add-on's `/data`; after successful pairing you can clear the temporary code without deleting that key.
+
+**If discovery works but pairing times out:** report the add-on, Home Assistant OS/Supervisor and Android versions, plus the redacted lines from one fresh attempt. Do not share any pairing codes or tokens. See [#2](https://github.com/its-me-prash/vwgroup-app-adb-bridge/issues/2).
+
+**Emulators:** this project supports an unmodified physical Android device as the companion phone. Android emulators are not tested or supported here; the bridge does not change the brand app's own device requirements.
 
 ## Verify
 

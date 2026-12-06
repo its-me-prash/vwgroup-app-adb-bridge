@@ -26,10 +26,14 @@ On the phone: Developer options → **Wireless debugging** → On → tap
 **"Pair device with pairing code"**. It shows a **6-digit code** (and a pairing
 `IP:PORT` you do not need).
 
-While that dialog is open, put the **6-digit code** into `pair_code` and **Save**.
-The add-on discovers the pairing endpoint over mDNS and pairs within a few
-seconds — you do not enter any address. After it pairs, the phone trusts the
-add-on across restarts, so you can clear `pair_code` again.
+While that dialog is open, put the **6-digit code** into `pair_code`, **Save**,
+and promptly **restart** the add-on (or **start** it if stopped). It reads the
+code at startup; saving alone does not retry pairing. Leave the manual addresses
+blank when mDNS is working. Once paired, you can clear the temporary code.
+
+If discovery works but pairing times out, share the add-on, HA OS/Supervisor and
+Android versions and redacted lines from one attempt. Don't share codes or tokens.
+An unmodified physical Android device is the supported path; emulators are untested.
 
 Two different endpoints are involved and the add-on handles both: the **pairing**
 port (only open while that dialog is up) and the **connect** port (the main

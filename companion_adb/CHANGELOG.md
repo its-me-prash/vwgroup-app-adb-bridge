@@ -6,12 +6,16 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0-beta.11] - 2026-12-06
+
 ### Fixed
-- Keep pairing diagnostics free of pairing codes.
+- Pairing diagnostics no longer include the temporary Android pairing code. The underlying device handshake is unchanged.
+- Correct the setup instructions: the bridge reads `pair_code` at startup, so start or restart the add-on with a fresh pairing dialog open after saving the code. A pairing timeout is not yet resolved on the reported tablet (#2).
 
 ### Changed
-- Move to the Home Assistant Alpine 3.24 base for amd64 and aarch64, and verify both image builds. Legacy 32-bit Home Assistant installations are no longer supported.
-- Clarify supported Home Assistant installations and separate pairing from the add-on token in the setup guide.
+- Update the add-on image to Home Assistant's Alpine 3.24 base. Native image builds and offline smoke tests run on both supported 64-bit Home Assistant OS architectures (amd64 and aarch64). Legacy 32-bit platforms are no longer build targets.
+- Clarify that the add-on token is separate from the Android pairing code, and that Android emulators are not a tested or supported setup (#1).
+- Check in CI that the add-on version matches the latest dated changelog entry and both changelog copies agree.
 
 ## [0.1.0-beta.10] - 2026-08-01
 
