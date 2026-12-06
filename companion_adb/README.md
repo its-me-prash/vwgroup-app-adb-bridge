@@ -8,7 +8,7 @@ Bundles the real `adb` binary and does the Android 11+ **pairing + TLS** that th
 [VW Group Connect](https://github.com/its-me-prash/vwgroup-connect-ha)
 integration's pure-python transport cannot. It exposes a small local HTTP API the
 integration talks to, so its companion channel can drive the brand app on a
-modern Android phone. Experimental.
+modern Android phone. The companion channel in the integration remains experimental.
 
 ## 1. Configure and start
 

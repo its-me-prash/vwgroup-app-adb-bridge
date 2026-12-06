@@ -6,6 +6,18 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-06
+
+### Changed
+- First regular release of the bridge for supported 64-bit Home Assistant OS installations (amd64 and aarch64). It uses the same runtime code and Alpine 3.24 image as beta.11; only release metadata and documentation change here.
+
+### Included fixes
+- Keep the temporary Android pairing code out of diagnostic messages.
+- Document that saving a fresh code must be followed by starting or restarting the add-on while the pairing dialog is still open.
+
+### Known limitations
+- The reported Android tablet pairing timeout remains open (#2). Android emulators are not tested or supported (#1). Native image builds and offline smoke tests passed on both architectures; they do not prove device pairing.
+
 ## [0.1.0-beta.11] - 2026-12-06
 
 ### Fixed
