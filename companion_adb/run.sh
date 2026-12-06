@@ -6,5 +6,12 @@ set -e
 export HOME=/data
 export ADB_MDNS_AUTO_CONNECT=1   # let adb itself re-find the phone over mDNS too
 mkdir -p /data/.android
-adb start-server >/dev/null 2>&1 || true
+# A wedged adb server must not keep the bridge from starting and reporting status.
+status=0
+timeout -k 2 10 adb start-server >/dev/null 2>&1 || status=$?
+case "$status" in
+    0) ;;
+    124|137|143) printf '%s\n' '[companion-adb] ADB server start timed out or was interrupted; continuing.' >&2 ;;
+    *) printf '[companion-adb] ADB server start failed (exit %s); continuing.\n' "$status" >&2 ;;
+esac
 exec python3 /bridge.py

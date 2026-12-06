@@ -6,6 +6,9 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Bound initial ADB server startup and report a timeout or exit status without exposing ADB output. A failed initial start remains nonfatal. This does not resolve the Android tablet pairing timeout reported in #2.
+
 ## [0.1.0] - 2026-12-06
 
 ### Changed
