@@ -6,6 +6,9 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Report local ADB response, pairing and device connection as separate health and log phases. Keep a pairing failure visible even if the following connect attempt also fails. This is diagnostic only: no extra network attempts or timeout changes (#2).
+
 ## [0.1.1] - 2026-12-06
 
 ### Fixed
