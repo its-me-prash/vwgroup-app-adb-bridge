@@ -102,6 +102,21 @@ def _set(**kw: object) -> None:
         _state.update(kw)
 
 
+_ADB_SERVER_WAIT = "local ADB server is not responding"
+
+
+def _waiting_for_adb_server() -> bool:
+    """Keep daemon failures separate from remote pairing or connection."""
+    with _lock:
+        if _state.get("adb_server_phase") == "ready":
+            if _state.get("last_error") == _ADB_SERVER_WAIT:
+                _state["last_error"] = ""
+            return False
+        _state.update(connected=False, serial=None, last_error=_ADB_SERVER_WAIT)
+    _phase("connection_phase", "waiting_for_adb_server")
+    return True
+
+
 # ── mDNS discovery of the current wireless-debugging endpoints ───────────────
 
 class _AdbListener:
@@ -326,20 +341,25 @@ def _maintain_strict(opts: dict) -> None:
     retry_at = 0.0
     failures = 0
     while True:
-        serial = None
+        allowed = _trusted_serials(guid, connect_fallback)
+        serial = _selected_online_serial(allowed, guid)
+        if serial is None:
+            # Close the serving gate before any potentially blocking operation.
+            _set(connected=False, serial=None)
+        if armed and not request_reserved:
+            # Reserve even when the daemon or endpoint is unavailable: a
+            # restart must not replay the same strict pairing request.
+            request_reserved = _save_selection(guid, next_request, True)
+            if not request_reserved:
+                armed = False
+                _phase("pairing_phase", "state_unavailable")
+        if _waiting_for_adb_server():
+            if armed and time.monotonic() >= deadline:
+                armed = False
+                _phase("pairing_phase", "expired")
+            time.sleep(5 if armed else 15)
+            continue
         try:
-            allowed = _trusted_serials(guid, connect_fallback)
-            serial = _selected_online_serial(allowed, guid)
-            if serial is None:
-                # Close the serving gate before any potentially blocking operation.
-                _set(connected=False, serial=None)
-            if armed and not request_reserved:
-                # Reserve even when the legacy PIN is skipped or no endpoint
-                # appears; neither case must replay that PIN after restart.
-                request_reserved = _save_selection(guid, next_request, True)
-                if not request_reserved:
-                    armed = False
-                    _phase("pairing_phase", "state_unavailable")
             if armed and serial is not None and not explicit:
                 armed = False
                 _phase("pairing_phase", "not_requested")
@@ -506,10 +526,23 @@ def _maintain_compatible(opts: dict) -> None:
         _phase("pairing_phase", "not_requested")
     attempted_pairs: set[str] = set()  # each pairing endpoint is tried once per run
     was: bool | None = None
+    blocked_by_daemon = False
+    pair_deadline = time.monotonic() + _PAIR_WINDOW
     while True:
         connected = False
+        serial = _online_serial()
+        if _waiting_for_adb_server():
+            blocked_by_daemon = True
+            if pair_code and not paired and time.monotonic() >= pair_deadline:
+                pair_code = ""
+                _phase("pairing_phase", "expired")
+            time.sleep(5 if pair_code and not paired else 15)
+            continue
+        if blocked_by_daemon and pair_code and not paired and time.monotonic() >= pair_deadline:
+            # Do not start a deferred pairing with an aged startup PIN.
+            pair_code = ""
+            _phase("pairing_phase", "expired")
         try:
-            serial = _online_serial()
             if serial is None:
                 # Pair first if a code is set and we have not paired yet. The
                 # pairing endpoint is advertised only while the phone's pairing
