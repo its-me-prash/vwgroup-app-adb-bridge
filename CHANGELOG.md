@@ -6,6 +6,8 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
 ### Fixed
 - Wait for a responsive local ADB server before attempting pairing or device connection. Show the local startup problem separately; an owner pairing request delayed past its window expires. Existing pairing keys, device selection and healthy reconnect behavior are unchanged (#2).
 
