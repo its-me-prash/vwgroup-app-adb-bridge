@@ -1,0 +1,19 @@
+configuration:
+  pair_code:
+    name: "Kopplungscode"
+    description: "Der 6-stellige Code aus dem Android-Dialog \"Gerät mit Kopplungscode koppeln\". Er wird nur beim Start des Add-ons gelesen: Code speichern und das Add-on starten oder neu starten, solange der Dialog noch offen ist."
+  pair_request:
+    name: "Zähler der Kopplungsversuche"
+    description: "Nur bei strikter Geräteauswahl relevant. Für jeden neuen Kopplungsversuch um eins erhöhen und das Add-on neu starten."
+  strict_device_selection:
+    name: "Strikte Geräteauswahl"
+    description: "Optional zuschaltbar. Nur das vom Besitzer gekoppelte Gerät wird gewählt, mehrdeutige Funde werden abgelehnt. Ausgeschaltet lassen, damit bestehende Einrichtungen unverändert bleiben."
+  pair_address:
+    name: "Kopplungsadresse (optional)"
+    description: "Die KOPPLUNGS-IP:Port aus dem Kopplungsdialog, nicht der Verbindungsport des Bildschirms \"Drahtloses Debugging\". Nur nötig, wenn mDNS sie nicht findet."
+  connect_address:
+    name: "Verbindungsadresse (optional)"
+    description: "Optionale Ausweich-IP:Port für die Verbindung. Das Add-on findet sie normalerweise selbst per mDNS; leer lassen, ausser die Erkennung funktioniert im Netzwerk nicht."
+  api_token:
+    name: "API-Token"
+    description: "Ein langes Geheimnis nach eigener Wahl. Derselbe Wert wird in VW Group Connect als Add-on-Token eingetragen. Das ist nicht der Kopplungscode."
