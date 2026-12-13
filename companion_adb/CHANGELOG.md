@@ -6,6 +6,13 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Readable names and help texts for every add-on option in the settings form, in English and German: pairing code, pairing attempt counter, strict device selection, pairing address, connect address and API token.
+
+### Changed
+- The `api_token` option is now shown as a masked password field instead of clear text. Saved tokens keep working unchanged.
+- The add-on now starts automatically with Home Assistant. To keep starting it by hand, switch "Start on boot" off in the add-on's settings.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
