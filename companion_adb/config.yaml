@@ -43,5 +43,5 @@ schema:
   # unless mDNS discovery does not work on your network.
   connect_address: "str?"
   # Shared secret the integration must send in the X-Token header. Leave blank
-  # only on a trusted, isolated network.
-  api_token: "str?"
+  # only on a trusted, isolated network. Shown as a masked password field.
+  api_token: "password?"
