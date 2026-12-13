@@ -6,6 +6,11 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
+### Fixed
+- Run the add-on's ADB server on a socket inside the add-on container instead of TCP port 5037. The add-on shares the host network, so another service already listening on 5037 received every ADB request and could stall it; this matches the `adb_server_phase: timeout` reports in #2. The ADB server no longer opens a TCP port, and existing ADB keys and paired devices are kept. An `adb_server_port` log line, without addresses or ADB output, names a listener found on 5037. Not yet confirmed on the reported tablet.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
