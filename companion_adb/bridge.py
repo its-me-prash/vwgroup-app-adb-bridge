@@ -20,14 +20,17 @@ ephemeral ports:
 — pairing against the connect port fails with "protocol fault". The add-on finds
 both over mDNS. Pairing requires an owner-entered code and an unambiguous or
 explicitly configured pairing endpoint. It serves:
-  GET  /health  -> {connected, serial, paired, adb_version, last_error, discovery}
+  GET  /health  -> {connected, serial, paired, adb_version, last_error, discovery,
+                    token_required, ...}
   POST /shell   -> body is a shell command; runs it on the phone, returns stdout
-                   (requires the X-Token header when api_token is set)
+                   (requires the X-Token header when api_token is set; refuses
+                   every request if the options cannot be read)
 
 The ``uiautomator dump`` output comes back in the HTTP response, not the log.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import re
 import subprocess
@@ -63,6 +66,7 @@ _state: dict[str, object] = {
     "connection_phase": "waiting",
     "selection_phase": "unselected",
     "reconnect_in_seconds": 0,
+    "token_required": True,
 }
 _connect_addrs: dict[str, str] = {}  # mDNS name -> "ip:port" (wireless-debugging)
 _pair_addrs: dict[str, str] = {}     # mDNS name -> "ip:port" (pairing dialog, transient)
@@ -89,6 +93,30 @@ def _options() -> dict:
             return json.load(fh)
     except Exception:  # noqa: BLE001
         return {}
+
+
+# The token is read once at start: the Supervisor writes options.json only when
+# the add-on starts, so a restart is needed for any option change anyway.
+# None means the options could not be read; /shell then refuses every request.
+_api_token: str | None = None
+
+
+def _load_api_token() -> str | None:
+    """Read api_token for the /shell check. Never logs or publishes its value."""
+    try:
+        with open(_OPTIONS_PATH, encoding="utf-8") as fh:
+            opts = json.load(fh)
+        token = opts.get("api_token", "")
+        if not isinstance(token, str):
+            raise TypeError("api_token is not a string")
+    except Exception:  # noqa: BLE001
+        _set(token_required=True)
+        _log("api_token: options unreadable; /shell refuses every request")
+        return None
+    _set(token_required=bool(token))
+    if not token:
+        _log("api_token: not set; /shell accepts requests from any device on this network")
+    return token
 
 
 def _adb(*args: str, timeout: float = 30.0) -> subprocess.CompletedProcess:
@@ -614,8 +642,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _auth_ok(self) -> bool:
-        token = str(_options().get("api_token", ""))
-        return not token or self.headers.get("X-Token", "") == token
+        token = _api_token
+        if token is None:
+            return False  # fail closed when the options could not be read
+        if not token:
+            return True  # blank token: open API, reported at start and in /health
+        sent = self.headers.get("X-Token", "") or ""
+        return hmac.compare_digest(
+            sent.encode("utf-8", "surrogateescape"), token.encode("utf-8", "surrogateescape"),
+        )
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
@@ -652,7 +687,9 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    global _api_token
     opts = _options()
+    _api_token = _load_api_token()
     _start_discovery()
     threading.Thread(target=_maintain, args=(opts,), daemon=True).start()
     httpd = ThreadingHTTPServer(("0.0.0.0", _LISTEN_PORT), _Handler)

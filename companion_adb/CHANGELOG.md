@@ -6,6 +6,11 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- Compare the `api_token` in constant time, so the response time no longer depends on how much of a guessed token is right.
+- `/shell` now refuses every request if the add-on options cannot be read, instead of treating that as "no token set".
+- Log `api_token: not set` at start and report `token_required` in `/health` when `/shell` is open to every device on the network. The token value itself is never logged.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
