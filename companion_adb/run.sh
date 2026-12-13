@@ -6,18 +6,18 @@ set -e
 export HOME=/data
 export ADB_MDNS_AUTO_CONNECT=1   # let adb itself re-find the phone over mDNS too
 # host_network shares the host's loopback: another service on adb's default
-# port 5037 would answer (or stall) every adb call instead of our server (#2).
-# The private server still binds only to 127.0.0.1; the keys under /data are
-# unchanged, so paired devices stay trusted.
-export ANDROID_ADB_SERVER_PORT=5039
+# TCP port 5037 would answer (or stall) every adb call instead of our server
+# (#2). A filesystem socket in the container's own /tmp cannot collide and
+# opens no TCP listener. The keys under /data are unchanged, so paired devices
+# stay trusted.
+export ADB_SERVER_SOCKET=localfilesystem:/tmp/adb-server.sock
 mkdir -p /data/.android
-# Name a port conflict in the log; no addresses or ADB output are printed.
-port_in_use() { timeout 2 bash -c ": </dev/tcp/127.0.0.1/$1" 2>/dev/null; }
-if port_in_use 5037; then
-    printf '%s\n' '[companion-adb] adb_server_port: default port 5037 is in use by another service on this host; using private port 5039.' >&2
-fi
-if port_in_use "$ANDROID_ADB_SERVER_PORT"; then
-    printf '%s\n' '[companion-adb] adb_server_port: private port 5039 is already in use by another service; ADB calls may not reach the add-on server.' >&2
+# Diagnostic only: name a listener on 5037 without addresses or ADB output.
+# An accepted (0) or stalled (124/137/143) connection both mean a listener.
+probe=0
+timeout 2 bash -c ': </dev/tcp/127.0.0.1/5037' 2>/dev/null || probe=$?
+if [ "$probe" -eq 0 ] || [ "$probe" -eq 124 ] || [ "$probe" -eq 137 ] || [ "$probe" -eq 143 ]; then
+    printf '%s\n' '[companion-adb] adb_server_port: another service on this host uses the default ADB port 5037; this add-on uses its own local socket instead.' >&2
 fi
 # A wedged adb server must not keep the bridge from starting and reporting status.
 status=0

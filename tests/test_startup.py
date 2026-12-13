@@ -13,11 +13,9 @@ adb() {
     return "$ADB_EXIT"
 }
 timeout() {
-    if [[ "$1 $2 $3" == "2 bash -c" ]]; then
-        [[ "$4" =~ ^:\ \</dev/tcp/127\.0\.0\.1/([0-9]+)$ ]] || return 91
-        printf 'probe-%s\n' "${BASH_REMATCH[1]}" >&3
-        [[ " $PORTS_IN_USE " == *" ${BASH_REMATCH[1]} "* ]]
-        return
+    if [[ "$*" == "2 bash -c : </dev/tcp/127.0.0.1/5037" ]]; then
+        printf '%s\n' probe-5037 >&3
+        return "$PROBE_EXIT"
     fi
     [[ "$*" == "-k 2 10 adb start-server" ]] || return 89
     printf '%s\n' timeout-used >&3
@@ -29,7 +27,7 @@ timeout() {
 }
 python3() {
     [[ "$*" == "/bridge.py" && "$HOME" == "/data" && "$ADB_MDNS_AUTO_CONNECT" == "1" ]] || return 90
-    [[ "$ANDROID_ADB_SERVER_PORT" == "5039" ]] || return 92
+    [[ "$ADB_SERVER_SOCKET" == "localfilesystem:/tmp/adb-server.sock" ]] || return 92
     printf '%s\n' bridge-started
 }
 exec() { "$@"; }
@@ -37,9 +35,9 @@ exec() { "$@"; }
 
 
 class StartupTests(unittest.TestCase):
-    def assert_startup(self, *, code=0, timed="", diagnostic=None, busy=""):
-        env = dict(os.environ, ADB_EXIT=str(code), TIMEOUT_EXIT=timed, PORTS_IN_USE=busy)
-        env.pop("ANDROID_ADB_SERVER_PORT", None)
+    def assert_startup(self, *, code=0, timed="", diagnostic=None, probe="1"):
+        env = dict(os.environ, ADB_EXIT=str(code), TIMEOUT_EXIT=timed, PROBE_EXIT=probe)
+        env.pop("ADB_SERVER_SOCKET", None)
         proc = subprocess.run(
             ["bash", "-s"],
             input="exec 3>&1\n" + STUBS + RUN_SH.read_text(encoding="utf-8"),
@@ -51,7 +49,7 @@ class StartupTests(unittest.TestCase):
         )
         self.assertEqual(
             proc.stdout.splitlines(),
-            ["probe-5037", "probe-5039", "timeout-used", "bridge-started"],
+            ["probe-5037", "timeout-used", "bridge-started"],
         )
         self.assertNotIn("diagnostic payload", proc.stderr)
         if diagnostic is None:
@@ -70,9 +68,8 @@ class StartupTests(unittest.TestCase):
             with self.subTest(status=status):
                 self.assert_startup(timed=status, diagnostic="timed out or was interrupted")
 
-    def test_foreign_default_port_is_named_and_avoided(self):
+    def test_listener_on_default_port_is_named(self):
         # #2: a listener on 5037 stalled every adb call in the shared host network.
-        self.assert_startup(busy="5037", diagnostic="default port 5037 is in use by another service")
-
-    def test_busy_private_port_is_reported(self):
-        self.assert_startup(busy="5039", diagnostic="private port 5039 is already in use")
+        for status in ("0", "124", "137", "143"):  # accepted, or stalled until killed
+            with self.subTest(status=status):
+                self.assert_startup(probe=status, diagnostic="uses the default ADB port 5037")
