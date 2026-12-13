@@ -11,6 +11,12 @@ versioning: [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Run the add-on's ADB server on a socket inside the add-on container instead of TCP port 5037. The add-on shares the host network, so another service already listening on 5037 received every ADB request and could stall it; this matches the `adb_server_phase: timeout` reports in #2. The ADB server no longer opens a TCP port, and existing ADB keys and paired devices are kept. An `adb_server_port` log line, without addresses or ADB output, names a listener found on 5037. Not yet confirmed on the reported tablet.
 
+### Security
+- Compare the `api_token` in constant time, so the response time no longer depends on how much of a guessed token is right.
+- `/shell` now refuses every request if the add-on options cannot be read, instead of treating that as "no token set". It answers HTTP 500 "add-on options unreadable", so the cause is not mistaken for a wrong token.
+- A token with non-ASCII characters is now accepted when it matches; before, the check compared differently decoded bytes.
+- Log `api_token: not set` at start and report `token_required` in `/health` when `/shell` is open to every device on the network. The token value itself is never logged.
+
 ## [0.2.1] - 2026-12-08
 
 ### Fixed
