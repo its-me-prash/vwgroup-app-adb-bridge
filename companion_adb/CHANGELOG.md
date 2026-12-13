@@ -6,8 +6,17 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
 ### Added
+- Readable names and help texts for every add-on option in the settings form, in English and German: pairing code, pairing attempt counter, strict device selection, pairing address, connect address and API token.
 - `POST /pair` starts a pairing without restarting the add-on: send the 6-digit code from the phone's pairing dialog, and optionally the pairing address, with the `X-Token` header. Progress shows in `/health` (`pairing_phase`, `connection_phase`). It works in the default mode only and needs an `api_token`, so an open API cannot be used to pair a phone. Without an address it pairs only when exactly one pairing endpoint is on the network (otherwise `pairing_phase: ambiguous`), and the code is dropped after 90 seconds (`expired`). The code is never logged or echoed. The request is picked up at the add-on's next check, usually within 15 seconds.
+
+### Changed
+- The `api_token` option is now shown as a masked password field instead of clear text. Saved tokens keep working unchanged.
+
+### Fixed
+- Run the add-on's ADB server on a socket inside the add-on container instead of TCP port 5037. The add-on shares the host network, so another service already listening on 5037 received every ADB request and could stall it; this matches the `adb_server_phase: timeout` reports in #2. The ADB server no longer opens a TCP port, and existing ADB keys and paired devices are kept. An `adb_server_port` log line, without addresses or ADB output, names a listener found on 5037. Not yet confirmed on the reported tablet.
 
 ### Security
 - Compare the `api_token` in constant time, so the response time no longer depends on how much of a guessed token is right.

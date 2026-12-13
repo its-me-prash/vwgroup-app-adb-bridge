@@ -1,5 +1,5 @@
 name: "VW Group App ADB Bridge"
-version: "0.2.1"
+version: "0.2.2"
 slug: "vag_connect_companion_adb"
 stage: stable
 description: >-
@@ -43,5 +43,5 @@ schema:
   # unless mDNS discovery does not work on your network.
   connect_address: "str?"
   # Shared secret the integration must send in the X-Token header. Leave blank
-  # only on a trusted, isolated network.
-  api_token: "str?"
+  # only on a trusted, isolated network. Shown as a masked password field.
+  api_token: "password?"

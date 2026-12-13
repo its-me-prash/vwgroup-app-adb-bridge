@@ -92,7 +92,9 @@ works before a device is bound. This is target selection on a trusted local
 network, not certificate pinning. Reconnection is paced after a failure.
 
 For support, share only the phase labels from the add-on log:
-`adb_server_phase` tells you if the local device-list request answered,
+`adb_server_phase` tells you if the local device-list request answered
+(the add-on runs its own ADB server on a socket inside the add-on; an
+`adb_server_port` line means another service on the host uses port 5037),
 `pairing_phase` records this run's pairing attempt, and `connection_phase`
 confirms whether ADB actually lists an online device. A paired device is not
 necessarily connected, and `not_requested` does not mean previous Android
