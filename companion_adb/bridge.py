@@ -98,10 +98,11 @@ def _options() -> dict:
 # The token is read once at start: the Supervisor writes options.json only when
 # the add-on starts, so a restart is needed for any option change anyway.
 # None means the options could not be read; /shell then refuses every request.
-_api_token: str | None = None
+# Kept as UTF-8 bytes: that is what the integration sends in the header.
+_api_token: bytes | None = None
 
 
-def _load_api_token() -> str | None:
+def _load_api_token() -> bytes | None:
     """Read api_token for the /shell check. Never logs or publishes its value."""
     try:
         with open(_OPTIONS_PATH, encoding="utf-8") as fh:
@@ -109,6 +110,7 @@ def _load_api_token() -> str | None:
         token = opts.get("api_token", "")
         if not isinstance(token, str):
             raise TypeError("api_token is not a string")
+        token = token.encode("utf-8")  # a lone surrogate fails here, not per request
     except Exception:  # noqa: BLE001
         _set(token_required=True)
         _log("api_token: options unreadable; /shell refuses every request")
@@ -647,10 +649,10 @@ class _Handler(BaseHTTPRequestHandler):
             return False  # fail closed when the options could not be read
         if not token:
             return True  # blank token: open API, reported at start and in /health
-        sent = self.headers.get("X-Token", "") or ""
-        return hmac.compare_digest(
-            sent.encode("utf-8", "surrogateescape"), token.encode("utf-8", "surrogateescape"),
-        )
+        # http.server decodes header bytes as latin-1; encoding back as latin-1
+        # restores the bytes the client sent.
+        sent = (self.headers.get("X-Token", "") or "").encode("latin-1", "replace")
+        return hmac.compare_digest(sent, token)
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/health":
@@ -662,6 +664,10 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         if self.path != "/shell":
             self._reply(404, {"error": "not found"})
+            return
+        if _api_token is None:
+            _log("rejected /shell: add-on options unreadable")
+            self._reply(500, {"error": "add-on options unreadable; restart the add-on"})
             return
         if not self._auth_ok():
             _log("rejected /shell: bad or missing token")
