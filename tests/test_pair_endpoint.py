@@ -99,6 +99,13 @@ class PairEndpointTests(unittest.TestCase):
         port = self.start()
         self.assertEqual(self.post(port, b"x" * 2048)[0], 413)
 
+    def test_negative_length_is_rejected(self):
+        port = self.start()
+        head = b"POST /pair HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\nX-Token: s3cret-token\r\n\r\n"
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(head)
+            self.assertIn(b" 413 ", conn.recv(64))
+
     def test_strict_mode_keeps_its_owner_controlled_request_counter(self):
         port = self.start(mode="strict")
         self.assertEqual(self.post(port, {"code": CODE})[0], 409)
@@ -110,41 +117,126 @@ class PairEndpointTests(unittest.TestCase):
 
 
 class _Stop(BaseException):
-    """Ends the maintain thread from inside a patched call."""
+    """Ends the maintain loop from inside a patched call."""
+
+
+ASKED = "192.0.2.7:37123"
+OTHER = "192.0.2.66:4444"
 
 
 class CompatibleLoopTests(unittest.TestCase):
-    def test_next_pass_pairs_with_the_requested_code(self):
-        calls, sleeps = [], []
+    def run_loop(self, *, opts=None, discovered=None, script=None, pair_ok=False, passes=6):
+        """Run the real loop on a fake clock. script maps a pass number to a callable."""
+        calls, phases, now = [], [], [0.0]
+        state = dict(bridge._state)
 
         def fake_pair(addr, code):
-            calls.append((addr, code))
-            raise _Stop
+            calls.append((now[0], addr, code))
+            if not pair_ok:
+                state["last_error"] = "pair: failed"
+            return pair_ok
 
         def fake_sleep(seconds):
-            sleeps.append(seconds)
-            if len(sleeps) == 1:
-                # The request arrives while the loop sleeps its keepalive.
-                bridge._submit_pair_request(CODE, "192.0.2.7:37123")
-            elif len(sleeps) > 3:
+            phases.append(state.get("pairing_phase"))
+            now[0] += seconds
+            action = (script or {}).get(len(phases))
+            if action:
+                action()
+            if len(phases) >= passes:
                 raise _Stop
 
+        base = {"pair_code": "", "pair_address": "", "connect_address": ""}
         with (
             patch.object(bridge, "_adb", side_effect=OSError),
             patch.object(bridge, "_online_serial", return_value=None),
             patch.object(bridge, "_waiting_for_adb_server", return_value=False),
-            patch.object(bridge, "_candidates", side_effect=lambda store, fb: [fb] if fb else []),
             patch.object(bridge, "_connect", return_value=False),
             patch.object(bridge, "_pair", side_effect=fake_pair),
-            patch.object(bridge, "_state", dict(bridge._state)),
+            patch.object(bridge, "_pair_addrs", dict(discovered or {})),
+            patch.object(bridge, "_state", state),
             patch.object(bridge, "_pair_request", None),
+            patch.object(bridge.time, "monotonic", side_effect=lambda: now[0]),
             patch.object(bridge.time, "sleep", side_effect=fake_sleep),
             redirect_stdout(io.StringIO()),
             self.assertRaises(_Stop),
         ):
-            bridge._maintain_compatible({"pair_code": "", "pair_address": "", "connect_address": ""})
-        self.assertEqual(sleeps, [15])
-        self.assertEqual(calls, [("192.0.2.7:37123", CODE)])
+            bridge._maintain_compatible({**base, **(opts or {})})
+        return calls, phases
+
+    @staticmethod
+    def submit(address=ASKED, code=CODE):
+        return lambda: bridge._submit_pair_request(code, address)
+
+    def test_next_pass_pairs_with_the_requested_code(self):
+        calls, _ = self.run_loop(script={1: self.submit()}, passes=2)
+        self.assertEqual([c[1:] for c in calls], [(ASKED, CODE)])
+
+    def test_named_address_is_the_only_target(self):
+        calls, _ = self.run_loop(discovered={"other": OTHER}, script={1: self.submit()}, passes=2)
+        self.assertEqual([c[1] for c in calls], [ASKED])
+
+    def test_without_address_a_single_endpoint_is_used(self):
+        calls, _ = self.run_loop(discovered={"one": OTHER}, script={1: self.submit("")}, passes=2)
+        self.assertEqual([c[1:] for c in calls], [(OTHER, CODE)])
+
+    def test_without_address_two_endpoints_are_ambiguous(self):
+        calls, phases = self.run_loop(
+            opts={"pair_address": ASKED}, discovered={"other": OTHER},
+            script={1: self.submit("")}, passes=3,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(phases[-1], "ambiguous")
+
+    def test_code_expires_after_the_window(self):
+        late = {"late": OTHER}
+
+        def endpoint_appears():
+            bridge._pair_addrs.update(late)
+
+        calls, phases = self.run_loop(
+            script={1: self.submit(""), 20: endpoint_appears}, passes=23,
+        )
+        self.assertEqual(calls, [])
+        self.assertEqual(phases[-1], "expired")
+
+    def test_retry_with_a_new_code_reaches_an_address_already_tried(self):
+        calls, _ = self.run_loop(
+            opts={"pair_code": "999888", "pair_address": ASKED},
+            script={1: self.submit(ASKED, "111222")}, passes=3,
+        )
+        self.assertEqual([c[1:] for c in calls], [(ASKED, "999888"), (ASKED, "111222")])
+
+    def test_paired_but_not_connected_can_pair_again(self):
+        calls, _ = self.run_loop(
+            opts={"pair_code": "999888", "pair_address": ASKED}, pair_ok=True,
+            script={1: self.submit(ASKED, "111222")}, passes=3,
+        )
+        self.assertEqual([c[2] for c in calls], ["999888", "111222"])
+
+    def test_late_request_gets_its_own_window(self):
+        # Submitted at t=100 s, after the startup window has passed.
+        calls, _ = self.run_loop(script={18: self.submit()}, passes=19)
+        self.assertEqual([c[1:] for c in calls], [(ASKED, CODE)])
+
+    def test_success_stops_further_attempts(self):
+        calls, _ = self.run_loop(script={1: self.submit()}, pair_ok=True, passes=4)
+        self.assertEqual(len(calls), 1)
+
+
+class HealthResetTests(unittest.TestCase):
+    def test_previous_result_is_cleared_when_a_request_is_accepted(self):
+        state = dict(bridge._state, paired=True, pairing_phase="paired", last_error="pair: old")
+        with (
+            patch.object(bridge, "_state", state),
+            patch.object(bridge, "_pair_request", None),
+            redirect_stdout(io.StringIO()),
+        ):
+            bridge._submit_pair_request(CODE, "")
+            snapshot = dict(bridge._state)
+        self.assertEqual(
+            (snapshot["paired"], snapshot["pairing_phase"], snapshot["last_error"]),
+            (False, "waiting", ""),
+        )
 
 
 if __name__ == "__main__":

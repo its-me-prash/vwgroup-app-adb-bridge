@@ -129,7 +129,8 @@ def _load_api_token() -> bytes | None:
 
 
 # POST /pair hands one request to the compatible maintain loop, which takes it
-# at its next pass (at most 15 s later, well inside the 90 s pairing window).
+# at its next pass: usually within 15 s, longer while adb pair/connect calls
+# to unresponsive endpoints are still running in the current pass.
 # minimal: compatible mode only; strict mode keeps its owner-controlled
 # pair_request counter in the options. Upgrade: map a request onto that counter.
 # minimal: no early wake-up of the loop. Upgrade: an Event if 15 s proves slow.
@@ -141,6 +142,9 @@ def _submit_pair_request(code: str, address: str) -> None:
     global _pair_request
     with _lock:
         _pair_request = (code, address)
+        # /health must not show the previous attempt's result for this one.
+        _state.update(paired=False, last_error="")
+    _phase("pairing_phase", "waiting")
 
 
 def _take_pair_request() -> tuple[str, str] | None:
@@ -594,18 +598,24 @@ def _maintain_compatible(opts: dict) -> None:
     was: bool | None = None
     blocked_by_daemon = False
     pair_deadline = time.monotonic() + _PAIR_WINDOW
+    api_request = False  # the current code came from POST /pair
+    api_address = ""
     while True:
         request = _take_pair_request()
         if request is not None:
-            # Same handling as a code saved at start, with a fresh window.
-            pair_code, pair_fallback = request[0], request[1] or pair_fallback
+            # A fresh attempt: new code, new 90 s window, every endpoint retried.
+            pair_code, api_address = request
+            api_request = True
             paired = False
             pair_error = ""
             attempted_pairs.clear()
             pair_deadline = time.monotonic() + _PAIR_WINDOW
             blocked_by_daemon = False
-            _set(last_error="")
-            _phase("pairing_phase", "waiting")
+        if api_request and pair_code and not paired and time.monotonic() >= pair_deadline:
+            # An API code is only good for its window, daemon or not.
+            pair_code = ""
+            api_request = False
+            _phase("pairing_phase", "expired")
         connected = False
         serial = _online_serial()
         if _waiting_for_adb_server():
@@ -627,7 +637,15 @@ def _maintain_compatible(opts: dict) -> None:
                 # tried once: re-pairing the same address with the same (fixed,
                 # startup-read) code just fails again and spams the log.
                 if pair_code and not paired:
-                    for paddr in _candidates(_pair_addrs, pair_fallback):
+                    targets = _candidates(_pair_addrs, pair_fallback)
+                    if api_request:
+                        # A network request pairs only with the address it names,
+                        # or with the one endpoint on the network: never guesses.
+                        targets = [api_address] if api_address else targets
+                        if len(targets) > 1:
+                            _phase("pairing_phase", "ambiguous")
+                            targets = []
+                    for paddr in targets:
                         if paddr in attempted_pairs:
                             continue
                         attempted_pairs.add(paddr)

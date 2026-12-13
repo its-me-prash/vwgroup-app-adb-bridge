@@ -7,7 +7,7 @@ versioning: [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- `POST /pair` starts a pairing without restarting the add-on: send the 6-digit code from the phone's pairing dialog, and optionally the pairing address, with the `X-Token` header. Progress shows in `/health` (`pairing_phase`, `connection_phase`). It works in the default mode only and needs an `api_token`, so an open API cannot be used to pair a phone. The code is never logged or echoed. The loop takes the request at its next pass, at most 15 seconds later.
+- `POST /pair` starts a pairing without restarting the add-on: send the 6-digit code from the phone's pairing dialog, and optionally the pairing address, with the `X-Token` header. Progress shows in `/health` (`pairing_phase`, `connection_phase`). It works in the default mode only and needs an `api_token`, so an open API cannot be used to pair a phone. Without an address it pairs only when exactly one pairing endpoint is on the network (otherwise `pairing_phase: ambiguous`), and the code is dropped after 90 seconds (`expired`). The code is never logged or echoed. The request is picked up at the add-on's next check, usually within 15 seconds.
 
 ### Security
 - Compare the `api_token` in constant time, so the response time no longer depends on how much of a guessed token is right.
