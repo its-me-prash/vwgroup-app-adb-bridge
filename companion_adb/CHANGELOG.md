@@ -6,6 +6,9 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `POST /pair` starts a pairing without restarting the add-on: send the 6-digit code from the phone's pairing dialog, and optionally the pairing address, with the `X-Token` header. Progress shows in `/health` (`pairing_phase`, `connection_phase`). It works in the default mode only and needs an `api_token`, so an open API cannot be used to pair a phone. The code is never logged or echoed. The loop takes the request at its next pass, at most 15 seconds later.
+
 ### Security
 - Compare the `api_token` in constant time, so the response time no longer depends on how much of a guessed token is right.
 - `/shell` now refuses every request if the add-on options cannot be read, instead of treating that as "no token set". It answers HTTP 500 "add-on options unreadable", so the cause is not mistaken for a wrong token.
