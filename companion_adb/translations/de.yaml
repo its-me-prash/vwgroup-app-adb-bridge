@@ -10,10 +10,10 @@ configuration:
     description: "Optional zuschaltbar. Nur das vom Besitzer gekoppelte Gerät wird gewählt, mehrdeutige Funde werden abgelehnt. Ausgeschaltet lassen, damit bestehende Einrichtungen unverändert bleiben."
   pair_address:
     name: "Kopplungsadresse (optional)"
-    description: "Die KOPPLUNGS-IP:Port aus dem Kopplungsdialog, nicht der Verbindungsport auf dem Bildschirm für drahtloses Debugging (englisch \"Wireless debugging\"). Nur nötig, wenn mDNS sie nicht findet."
+    description: "Die KOPPLUNGS-IP:Port aus dem Kopplungsdialog, nicht der Verbindungsport auf dem Bildschirm für drahtloses Debugging (englisch \"Wireless debugging\"). Leer lassen, dann findet das Add-on sie per mDNS. Eintragen, wenn die Erkennung sie nicht findet, oder im strikten Modus, wenn mehr als ein Gerät eine Kopplung anbietet."
   connect_address:
     name: "Verbindungsadresse (optional)"
-    description: "Optionale Ausweich-IP:Port für die Verbindung. Das Add-on findet sie normalerweise selbst per mDNS; leer lassen, ausser die Erkennung funktioniert im Netzwerk nicht."
+    description: "Optionale feste IP:Port für die Verbindung. Im Standardmodus leer lassen: Das Add-on findet das Telefon per mDNS. Im strikten Modus wird sie nur verwendet, bis ein Gerät durch die Kopplung gebunden ist; danach folgt das Add-on dem gebundenen Gerät."
   api_token:
     name: "API-Token"
-    description: "Ein langes Geheimnis nach eigener Wahl. Derselbe Wert wird in VW Group Connect als Add-on-Token eingetragen. Das ist nicht der Kopplungscode."
+    description: "Ein langes Geheimnis nach eigener Wahl. Derselbe Wert wird in VW Group Connect als Add-on-Token eingetragen. Das ist nicht der Kopplungscode. Bleibt das Feld leer, kann jedes Gerät im Netzwerk Befehle auf dem verbundenen Telefon ausführen."

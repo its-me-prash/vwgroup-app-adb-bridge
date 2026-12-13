@@ -13,7 +13,7 @@ arch:
   - amd64
   - aarch64
 startup: services
-boot: auto
+boot: manual
 init: false
 # host networking is REQUIRED: the bridge must reach the phone on the LAN and
 # (later) discover the rotating wireless-debugging port via mDNS.

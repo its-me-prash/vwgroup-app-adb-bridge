@@ -11,9 +11,10 @@ LANGUAGES = ("en", "de")
 
 
 def config_option_keys():
+    """Keys of the schema block: Supervisor builds the settings form from it."""
     keys, inside = [], False
     for line in CONFIG.read_text(encoding="utf-8").splitlines():
-        if line.startswith("options:"):
+        if line.startswith("schema:"):
             inside = True
         elif inside and re.match(r"^\S", line):
             break
@@ -77,10 +78,10 @@ class TranslationTests(unittest.TestCase):
             data = yaml.safe_load((TRANSLATIONS / f"{lang}.yaml").read_text(encoding="utf-8"))
             self.assertEqual(sorted(data["configuration"]), sorted(config_option_keys()))
 
-    def test_token_is_password_and_boot_is_auto(self):
+    def test_token_is_password_and_boot_stays_manual(self):
         config = CONFIG.read_text(encoding="utf-8")
         self.assertRegex(config, r'(?m)^  api_token: "password\?"\s*$')
-        self.assertRegex(config, r"(?m)^boot: auto\s*$")
+        self.assertRegex(config, r"(?m)^boot: manual\s*$")
 
 
 if __name__ == "__main__":

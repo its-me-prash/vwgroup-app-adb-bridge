@@ -10,10 +10,10 @@ configuration:
     description: "Opt-in. Select only the device paired by the owner and refuse ambiguous discovery. Leave this off to keep existing setups unchanged."
   pair_address:
     name: "Pairing address (optional)"
-    description: "The PAIRING IP:port shown in the pairing dialog, not the connect port of the Wireless debugging screen. Only needed if mDNS does not find it."
+    description: "The PAIRING IP:port shown in the pairing dialog, not the connect port of the Wireless debugging screen. Leave blank so the add-on finds it over mDNS. Fill it in if discovery does not find it, or in strict mode if more than one device offers pairing."
   connect_address:
     name: "Connect address (optional)"
-    description: "Optional fallback IP:port for connecting. The add-on normally finds it by itself over mDNS, so leave this blank unless discovery does not work on your network."
+    description: "Optional fixed IP:port for connecting. Leave blank in the default mode: the add-on finds the phone over mDNS. In strict mode it is used only until a device is bound by pairing; after that the add-on follows the bound device."
   api_token:
     name: "API token"
-    description: "A long secret that you choose. Enter the same value in VW Group Connect as the add-on token. This is not the pairing code."
+    description: "A long secret that you choose. Enter the same value in VW Group Connect as the add-on token. This is not the pairing code. If left blank, any device on your network can run commands on the connected phone."

@@ -11,7 +11,6 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - The `api_token` option is now shown as a masked password field instead of clear text. Saved tokens keep working unchanged.
-- The add-on now starts automatically with Home Assistant. To keep starting it by hand, switch "Start on boot" off in the add-on's settings.
 
 ## [0.2.1] - 2026-12-08
 
