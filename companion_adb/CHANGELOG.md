@@ -10,6 +10,7 @@ versioning: [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Readable names and help texts for every add-on option in the settings form, in English and German: pairing code, pairing attempt counter, strict device selection, pairing address, connect address and API token.
+- `POST /pair` starts a pairing without restarting the add-on: send the 6-digit code from the phone's pairing dialog, and optionally the pairing address, with the `X-Token` header. Progress shows in `/health` (`pairing_phase`, `connection_phase`). It works in the default mode only and needs an `api_token`, so an open API cannot be used to pair a phone. Without an address it pairs only when exactly one pairing endpoint is on the network (otherwise `pairing_phase: ambiguous`), and the code is dropped after 90 seconds (`expired`). The code is never logged or echoed. The request is picked up at the add-on's next check, usually within 15 seconds.
 
 ### Changed
 - The `api_token` option is now shown as a masked password field instead of clear text. Saved tokens keep working unchanged.

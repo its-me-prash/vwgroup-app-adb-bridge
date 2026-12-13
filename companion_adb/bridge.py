@@ -25,6 +25,10 @@ explicitly configured pairing endpoint. It serves:
   POST /shell   -> body is a shell command; runs it on the phone, returns stdout
                    (requires the X-Token header when api_token is set; refuses
                    every request if the options cannot be read)
+  POST /pair    -> JSON {"code": "<6 digits>", "address": "<pairing IPv4:port>"?}
+                   starts a pairing without a restart (default mode only; needs
+                   api_token set and the X-Token header). Progress: /health
+                   pairing_phase and connection_phase.
 
 The ``uiautomator dump`` output comes back in the HTTP response, not the log.
 """
@@ -51,6 +55,9 @@ _SELECTION_PATH = Path("/data/adb_selection.json")
 _GUID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _PAIR_WINDOW = 90
 _BACKOFF = (5, 10, 20, 40, 60)
+_PAIR_CODE = re.compile(r"[0-9]{6}")
+_PAIR_ADDRESS = re.compile(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}")
+_PAIR_BODY_MAX = 1024
 _ADB_CONNECT_TYPE = "_adb-tls-connect._tcp.local."
 _ADB_PAIR_TYPE = "_adb-tls-pairing._tcp.local."
 
@@ -121,10 +128,43 @@ def _load_api_token() -> bytes | None:
     return token
 
 
+# POST /pair hands one request to the compatible maintain loop, which takes it
+# at its next pass: usually within 15 s, longer while adb pair/connect calls
+# to unresponsive endpoints are still running in the current pass.
+# minimal: compatible mode only; strict mode keeps its owner-controlled
+# pair_request counter in the options. Upgrade: map a request onto that counter.
+# minimal: no early wake-up of the loop. Upgrade: an Event if 15 s proves slow.
+_mode = "starting"
+_pair_request: tuple[str, str] | None = None
+
+
+def _submit_pair_request(code: str, address: str) -> None:
+    global _pair_request
+    with _lock:
+        _pair_request = (code, address)
+        # /health must not show the previous attempt's result for this one.
+        _state.update(paired=False, last_error="")
+    _phase("pairing_phase", "waiting")
+
+
+def _take_pair_request() -> tuple[str, str] | None:
+    global _pair_request
+    with _lock:
+        request, _pair_request = _pair_request, None
+    return request
+
+
 def _adb(*args: str, timeout: float = 30.0) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["adb", *args], capture_output=True, text=True, timeout=timeout, check=False,
     )
+
+
+def _valid_pair_address(address: str) -> bool:
+    if not _PAIR_ADDRESS.fullmatch(address):
+        return False
+    host, port = address.rsplit(":", 1)
+    return all(int(part) <= 255 for part in host.split(".")) and 0 < int(port) <= 65535
 
 
 def _set(**kw: object) -> None:
@@ -558,7 +598,24 @@ def _maintain_compatible(opts: dict) -> None:
     was: bool | None = None
     blocked_by_daemon = False
     pair_deadline = time.monotonic() + _PAIR_WINDOW
+    api_request = False  # the current code came from POST /pair
+    api_address = ""
     while True:
+        request = _take_pair_request()
+        if request is not None:
+            # A fresh attempt: new code, new 90 s window, every endpoint retried.
+            pair_code, api_address = request
+            api_request = True
+            paired = False
+            pair_error = ""
+            attempted_pairs.clear()
+            pair_deadline = time.monotonic() + _PAIR_WINDOW
+            blocked_by_daemon = False
+        if api_request and pair_code and not paired and time.monotonic() >= pair_deadline:
+            # An API code is only good for its window, daemon or not.
+            pair_code = ""
+            api_request = False
+            _phase("pairing_phase", "expired")
         connected = False
         serial = _online_serial()
         if _waiting_for_adb_server():
@@ -580,7 +637,15 @@ def _maintain_compatible(opts: dict) -> None:
                 # tried once: re-pairing the same address with the same (fixed,
                 # startup-read) code just fails again and spams the log.
                 if pair_code and not paired:
-                    for paddr in _candidates(_pair_addrs, pair_fallback):
+                    targets = _candidates(_pair_addrs, pair_fallback)
+                    if api_request:
+                        # A network request pairs only with the address it names,
+                        # or with the one endpoint on the network: never guesses.
+                        targets = [api_address] if api_address else targets
+                        if len(targets) > 1:
+                            _phase("pairing_phase", "ambiguous")
+                            targets = []
+                    for paddr in targets:
                         if paddr in attempted_pairs:
                             continue
                         attempted_pairs.add(paddr)
@@ -625,9 +690,12 @@ def _maintain_compatible(opts: dict) -> None:
 
 def _maintain(opts: dict) -> None:
     """Only an explicit opt-in changes an existing installation's transport."""
+    global _mode
     if opts.get("strict_device_selection") is True:
+        _mode = "strict"
         _maintain_strict(opts)
     else:
+        _mode = "compatible"
         _phase("selection_phase", "compatible")
         _maintain_compatible(opts)
 
@@ -662,6 +730,9 @@ class _Handler(BaseHTTPRequestHandler):
         self._reply(404, {"error": "not found"})
 
     def do_POST(self) -> None:  # noqa: N802
+        if self.path == "/pair":
+            self._post_pair()
+            return
         if self.path != "/shell":
             self._reply(404, {"error": "not found"})
             return
@@ -687,6 +758,56 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as err:  # noqa: BLE001
             _log(f"shell error: {cmd[:80]} :: {err}")
             self._reply(500, {"error": str(err)})
+
+    def _post_pair(self) -> None:
+        """Start a pairing without a restart. The code is never logged or echoed."""
+        if _api_token is None:
+            _log("rejected /pair: add-on options unreadable")
+            self._reply(500, {"error": "add-on options unreadable; restart the add-on"})
+            return
+        if not _api_token:
+            # An open API must not let any device on the network pair a phone.
+            self._reply(403, {"error": "set api_token in the add-on to pair from Home Assistant"})
+            return
+        if not self._auth_ok():
+            _log("rejected /pair: bad or missing token")
+            self._reply(403, {"error": "bad or missing token"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+        except ValueError:
+            length = -1
+        if length < 0 or length > _PAIR_BODY_MAX:
+            self._reply(413, {"error": "request body too large"})
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            body = None
+        code = body.get("code") if isinstance(body, dict) else None
+        address = body.get("address", "") if isinstance(body, dict) else None
+        if (
+            not isinstance(body, dict)
+            or set(body) - {"code", "address"}
+            or not isinstance(code, str)
+            or not _PAIR_CODE.fullmatch(code)
+        ):
+            self._reply(400, {"error": "send {\"code\": \"<6 digits>\"}, optionally \"address\""})
+            return
+        if not isinstance(address, str) or (address and not _valid_pair_address(address)):
+            self._reply(400, {"error": "address must be the pairing IPv4:port"})
+            return
+        if _mode != "compatible":
+            self._reply(409, {"error": "strict device selection is on; pair through the add-on options"})
+            return
+        with _lock:
+            connected = bool(_state.get("connected"))
+        if connected:
+            self._reply(409, {"error": "a phone is already connected"})
+            return
+        _submit_pair_request(code, address)
+        _log("pairing requested over the API")
+        self._reply(202, {"pairing_phase": "waiting"})
 
     def log_message(self, *_a: object) -> None:  # keep the default request log quiet
         return
